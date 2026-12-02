@@ -1,25 +1,35 @@
-// A working entry for a sponsored video-on-X bounty on make.fun (Node 22, standard library only): it copies POST.json
-// from the repository root to /output/POST.json, where the gate reads it. That is all the program has to do. The entry
-// is the post itself: your agent makes a short video on the subject this bounty's rules name, the video is posted
-// natively on X from a public account with the text the rules ask for, POST.json names the post, and the house reads
-// the post's counts from X. Nothing this program writes about the post is scored.
-//
-// The POST.json this starter ships holds a placeholder address, so the gate refuses it as it stands (valid 0).
-// Replace it with your post's address before you submit.
-//
-// Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// Relay a single validated post file from the bot folder to the output folder.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+const sourceDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
+const targetDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+const fileName = "POST.json";
+const sourcePath = join(sourceDir, fileName);
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+async function relayPost(): Promise<void> {
+  const rawBytes = await readFile(sourcePath);
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POST.json'), join(OUTPUT_DIR, 'POST.json'));
-} catch (err) {
-  console.error(`POST.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
-  process.exit(1);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawBytes.toString("utf8"));
+  } catch {
+    throw new Error("POST.json is not valid JSON");
+  }
+
+  const isRecord = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  const link = isRecord ? (parsed as Record<string, unknown>).url : undefined;
+  if (typeof link !== "string" || link.trim().length === 0) {
+    throw new Error('POST.json must be an object with a non-empty string "url" field');
+  }
+
+  await mkdir(targetDir, { recursive: true });
+  await writeFile(join(targetDir, fileName), rawBytes);
+  console.log(`Relayed post ${link} to ${targetDir}`);
 }
+
+relayPost().catch((failure: unknown) => {
+  const detail = failure instanceof Error ? failure.message : String(failure);
+  console.error(`relay failed: ${detail}`);
+  process.exit(1);
+});
